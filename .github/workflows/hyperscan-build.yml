@@ -51,7 +51,6 @@ jobs:
       - name: Install Cygwin
         uses: egor-tensin/setup-cygwin@v4
         with:
-          platform: x64
           packages: make gcc-core gcc-g++
 
       - name: Build Ragel and Hyperscan (${{ matrix.arch }} AVX2 Release MT/MTd/MD/MDd)
@@ -93,8 +92,8 @@ jobs:
             -T v143 \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             -DBOOST_ROOT=boost_1_79_0 \
-            -DCMAKE_C_FLAGS="/arch:AVX2" \
-            -DCMAKE_CXX_FLAGS="/arch:AVX2" \
+            -DCMAKE_C_FLAGS_INIT="/arch:AVX2" \
+            -DCMAKE_CXX_FLAGS_INIT="/arch:AVX2" \
             -B "$BUILD_DIR" 2>&1 | tee cmake_configure.log
 
           if grep -qi "Building without AVX2 support" cmake_configure.log; then
