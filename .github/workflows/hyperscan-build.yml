@@ -1,269 +1,234 @@
-# This is a basic workflow to help you get started with Actions
+# Builds Intel Hyperscan + Chimera (v5.4.2) for Windows (x86/x64, MT/MTd/MD/MDd)
+# with VS 2022 (v143), Release (/O2), and AVX2 (/arch:AVX2), then packs both a
+# NuGet package (.nupkg) and ready-to-drop .7z SDK archives.
 
 name: hyperscan-build
 
-# Controls when the workflow will run
 on:
-  # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
+    inputs:
+      publish_nuget:
+        description: 'Publish .nupkg to nuget.org (leave unchecked for a dry-run / artifact build)'
+        required: false
+        default: false
+        type: boolean
 
-# A workflow run is made up of one or more jobs that can run sequentially or in parallel
 jobs:
-  # This workflow contains a single job called "build"
   build:
-    # The type of runner that the job will run on
-    runs-on: windows-2019
+    name: Build ${{ matrix.arch }} (${{ matrix.platform }})
+    runs-on: windows-2022
 
-    # Steps represent a sequence of tasks that will be executed as part of the job
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x32
+            platform: Win32
+          - arch: x64
+            platform: x64
+
     steps:
-      - name: Set git to autocrlf          
+      - name: Configure git line endings
         run: git config --global core.autocrlf input
 
-      - name: Checkout w/ submodules and autocrlf
-        uses: actions/checkout@v3
+      - name: Checkout with submodules
+        uses: actions/checkout@v4
         with:
           submodules: true
-          
-      # Setup the dependencies for building from cmd shell
-      # This part is simpler than using bash
-      - name: Unpack/unzip to set up build
+
+      - name: Unpack build dependencies
         shell: cmd
         run: |
-          echo -- pwd working dir --
-          pwd
-          echo -- env.GITHUB_WORKSPACE --
-          echo %GITHUB_WORKSPACE%
-          echo -- show dir --
-          dir
-          echo -- 7 unzip ragel --
-          7z x ragel-6.10.tar.gz
-          7z x ragel-6.10.tar
-          7z x pcre-8.45.zip 
-          echo -- Force rename to pcre-8.41 on move otherwise build will error out
+          7z x -y ragel-6.10.tar.gz
+          7z x -y ragel-6.10.tar
+          7z x -y pcre-8.45.zip
+          REM Hyperscan CMakeLists.txt expects pcre-8.41 directory name
           move pcre-8.45 hyperscan\pcre-8.41
-          7z x sqlite-amalgamation-3390000.zip
+          7z x -y sqlite-amalgamation-3390000.zip
           move sqlite-amalgamation-3390000 hyperscan\sqlite3
-          7z x -ohyperscan/ boost_1_79_0.7z
-          echo -- show dir --
-          dir
-          echo -- show ragel dir --
-          dir ragel-6.10
-          echo -- show hyperscan dir --
-          dir hyperscan
-          
-      - name: Install Cygwin Action
-        uses: egor-tensin/setup-cygwin@v3
+          7z x -y -ohyperscan\ boost_1_79_0.7z
+
+      - name: Install Cygwin
+        uses: egor-tensin/setup-cygwin@v4
         with:
           platform: x64
-          packages: make gcc-core
-      
-      # Alternatively, you can set Cygwin's bash as the shell to use:
-      - name: Run cygwin bash shell to build
+          packages: make gcc-core gcc-g++
+
+      - name: Build Ragel and Hyperscan (${{ matrix.arch }} AVX2 Release MT/MTd/MD/MDd)
         shell: C:\tools\cygwin\bin\bash.exe --login --norc -eo pipefail -o igncr '{0}'
         run: |
-          #!/bin/bash
-          # This is a real bash script!
-          echo -- cd GITHUB_WORKSPACE
-          echo $GITHUB_WORKSPACE
-          cd $GITHUB_WORKSPACE
-          export HYPERSCAN_ROOT=$GITHUB_WORKSPACE/hyperscan
-          export VS2017_COMMUNITY="/cygdrive/c/Program Files (x86)/Microsoft Visual Studio/2017/Community/MSBuild/15.0/Bin"
-          export VS2019_ENTERPRISE="/cygdrive/c/Program Files (x86)/Microsoft Visual Studio/2019/Enterprise/MSBuild/Current/Bin"
-          export VS2019_MSBUILD="/cygdrive/c/Program Files (x86)/Microsoft Visual Studio/2019/Enterprise/MSBuild/Current/Bin"
-          export VS2019_CMAKE="/cygdrive/c/Program Files (x86)/Microsoft Visual Studio/2019/Enterprise/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin"
-          export CMAKE_GENERATE_2017="Visual Studio 15 2017"
-          export CMAKE_GENERATE_2019="Visual Studio 16 2019"
-          echo ------
-          echo -- Add PATH:$VS2019_MSBUILD:$VS2019_CMAKE
-          export PATH=$PATH:$VS2019_MSBUILD:$VS2019_CMAKE
-          echo ------
-          echo	which msbuild and cmake
-          echo ------
-          which msbuild.exe
+          shopt -s nullglob
+
+          WS_ROOT="$(cygpath -u "$GITHUB_WORKSPACE")"
+          export HYPERSCAN_ROOT="$WS_ROOT/hyperscan"
+          export STAGE_DIR="$WS_ROOT/stage"
+          export VS2022_MSBUILD="/cygdrive/c/Program Files/Microsoft Visual Studio/2022/Enterprise/MSBuild/Current/Bin"
+          export VS2022_CMAKE="/cygdrive/c/Program Files/Microsoft Visual Studio/2022/Enterprise/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin"
+          export PATH="$PATH:$VS2022_MSBUILD:$VS2022_CMAKE"
+
+          which MSBuild.exe
           which cmake.exe
-          echo ------
-          echo -- upload_results should already exist
-          echo -- Set up nupkg and output directories.
-          echo ------
-          export UPLOAD_RESULTS=$GITHUB_WORKSPACE/upload_results
-          echo $UPLOAD_RESULTS
-          mkdir $UPLOAD_RESULTS/include
-          echo $UPLOAD_RESULTS/include
-          mkdir $UPLOAD_RESULTS/lib
-          echo $UPLOAD_RESULTS/lib
-          mkdir $UPLOAD_RESULTS/util
-          echo $UPLOAD_RESULTS/util
-          mkdir $UPLOAD_RESULTS/unit
-          echo $UPLOAD_RESULTS/unit
-          ls -la -R $UPLOAD_RESULTS
-          #############################################################
-          # Copy all the .h header files to output.
-          # We want both chimera headers and hyperscan headers
-          #############################################################
-          echo ------
-          echo -- ls hyperscan directory
-          echo ------
-          cd $HYPERSCAN_ROOT
-          pwd
-          ls -la
-          echo ------
-          echo -- copy .h includes
-          echo ------
-          echo $HYPERSCAN_ROOT
-          echo $HYPERSCAN_ROOT/chimera
-          cp chimera/*.h $UPLOAD_RESULTS/include
-          cp src/*.h $UPLOAD_RESULTS/include
-          ls -la $UPLOAD_RESULTS/include
-          #############################################################
-          echo -- cd ragel
-          cd $GITHUB_WORKSPACE/ragel-6.10
-          echo -- ./configure
+
+          mkdir -p "$STAGE_DIR/lib" "$STAGE_DIR/unit" "$STAGE_DIR/util"
+
+          if [ "${{ matrix.arch }}" = "x64" ]; then
+            mkdir -p "$STAGE_DIR/include"
+            cp "$HYPERSCAN_ROOT"/chimera/*.h "$STAGE_DIR/include/"
+            cp "$HYPERSCAN_ROOT"/src/*.h "$STAGE_DIR/include/"
+          fi
+
+          echo "=== Building ragel-6.10 ==="
+          cd "$WS_ROOT/ragel-6.10"
           ./configure
-          echo -- make then install ragel
-          make
+          make -j"$(nproc)"
           make install
-          echo -- ls result
-          pwd
-          ls -la
-          #############################################################
-          # -T v141 is necessary to build proper solution files using toolset v141
-          # -G "Visual Studio 16 2019" is necessary for Github runners, only VS2019 installed.
-          # MinSizeRel is the desired output, mininum size release
-          # Debug versions will use _CL_=/MTd setting.
-          #############################################################
-          echo ------
-          echo	This cmake builds the vcxproj and sln files for x32_MT and x32_MTd builds.
-          echo	CMake -G "Visual Studio 16 2019"
-          echo	-A Win32
-          echo	-T v141
-          echo	-DBOOST_ROOT=boost_1_79_0
-          echo	-DCMAKE_BUILD_TYPE=MinSizeRel
-          echo  -B build_x32
-          echo ------
-          cd $HYPERSCAN_ROOT
-          CMake.exe -G "Visual Studio 16 2019" -A Win32 -T v141 -DBOOST_ROOT=boost_1_79_0 -DCMAKE_BUILD_TYPE=MinSizeRel -B build_x32
-          #############################################################
-          echo ------
-          echo	  This cmake builds the vcxproj and sln files for x64_MT and x64_MTd builds.
-          echo	  CMake -G "Visual Studio 16 2019"
-          echo	  -A x64
-          echo	  -T v141
-          echo	  -DBOOST_ROOT=boost_1_79_0
-          echo	  -DCMAKE_BUILD_TYPE=MinSizeRel
-          echo	  -B build_x64
-          echo ------
-          cd $HYPERSCAN_ROOT
-          CMake.exe -G "Visual Studio 16 2019" -A x64 -T v141 -DBOOST_ROOT=boost_1_79_0 -DCMAKE_BUILD_TYPE=MinSizeRel -B build_x64
-          #############################################################
-          # These are all 4 msbuild steps for x32/x64 Rel/Debug
-          # We force Toolset=v141 here
-          #############################################################
-          echo -
-          echo	   msbuild the ALL_BUILD.vcxproj
-          echo		-t:Rebuild
-          echo		-p:Configuration=MinSizeRel
-          echo		-p:Platform=Win32
-          echo		-p:PlatformToolset=v141
-          echo		_CL_=/MTd
-          echo -
-          export _CL_=/MTd
-          cd $HYPERSCAN_ROOT/build_x32
-          MSBuild.exe ALL_BUILD.vcxproj -t:Rebuild -p:Configuration=MinSizeRel -p:Platform=Win32 -p:PlatformToolset=v141 -m
-          echo -- Output results
-          mkdir $UPLOAD_RESULTS/lib/x32_MTd
-          mv lib/* $UPLOAD_RESULTS/lib/x32_MTd
-          mkdir $UPLOAD_RESULTS/unit/x32_MTd
-          mv bin/unit*.exe $UPLOAD_RESULTS/unit/x32_MTd
-          mkdir $UPLOAD_RESULTS/util/x32_MTd
-          mv bin/*.exe $UPLOAD_RESULTS/util/x32_MTd
-          #############################################################
-          echo ------
-          echo	   msbuild the ALL_BUILD.vcxproj
-          echo		-t:Rebuild
-          echo		-p:Configuration=MinSizeRel
-          echo		-p:Platform=Win32
-          echo		-p:PlatformToolset=v141
-          echo		_CL_=/MT
-          echo ------
-          export _CL_=/MT
-          cd $HYPERSCAN_ROOT/build_x32
-          MSBuild.exe ALL_BUILD.vcxproj -t:Rebuild -p:Configuration=MinSizeRel -p:Platform=Win32 -p:PlatformToolset=v141 -m
-          echo -- Output results
-          mkdir $UPLOAD_RESULTS/lib/x32_MT
-          mv lib/* $UPLOAD_RESULTS/lib/x32_MT
-          mkdir $UPLOAD_RESULTS/unit/x32_MT
-          mv bin/unit*.exe $UPLOAD_RESULTS/unit/x32_MT
-          mkdir $UPLOAD_RESULTS/util/x32_MT
-          mv bin/*.exe $UPLOAD_RESULTS/util/x32_MT
-          #############################################################
-          echo ------
-          echo	   msbuild the ALL_BUILD.vcxproj
-          echo		-t:Rebuild
-          echo		-p:Configuration=MinSizeRel
-          echo		-p:Platform=x64
-          echo		-p:PlatformToolset=v141
-          echo		_CL_=/MTd
-          echo ------
-          export _CL_=/MTd
-          cd $HYPERSCAN_ROOT/build_x64
-          MSBuild.exe ALL_BUILD.vcxproj -t:Rebuild -p:Configuration=MinSizeRel -p:Platform=x64 -p:PlatformToolset=v141 -m
-          echo -- Output results
-          mkdir $UPLOAD_RESULTS/lib/x64_MTd
-          mv lib/* $UPLOAD_RESULTS/lib/x64_MTd
-          mkdir $UPLOAD_RESULTS/unit/x64_MTd
-          mv bin/unit*.exe $UPLOAD_RESULTS/unit/x64_MTd
-          mkdir $UPLOAD_RESULTS/util/x64_MTd
-          mv bin/*.exe $UPLOAD_RESULTS/util/x64_MTd
-          #############################################################
-          echo ------
-          echo	   msbuild the ALL_BUILD.vcxproj
-          echo		-t:Rebuild
-          echo		-p:Configuration=MinSizeRel
-          echo		-p:Platform=x64
-          echo		-p:PlatformToolset=v141
-          echo		_CL_=/MT
-          echo ------
-          export _CL_=/MT
-          cd $HYPERSCAN_ROOT/build_x64
-          MSBuild.exe ALL_BUILD.vcxproj -t:Rebuild -p:Configuration=MinSizeRel -p:Platform=x64 -p:PlatformToolset=v141 -m
-          echo -- Output results
-          mkdir $UPLOAD_RESULTS/lib/x64_MT
-          mv lib/* $UPLOAD_RESULTS/lib/x64_MT
-          mkdir $UPLOAD_RESULTS/unit/x64_MT
-          mv bin/unit*.exe $UPLOAD_RESULTS/unit/x64_MT
-          mkdir $UPLOAD_RESULTS/util/x64_MT
-          mv bin/*.exe $UPLOAD_RESULTS/util/x64_MT
-          #############################################################
-          echo -
-          echo -- Final Results
-          echo -
-          cd
-          ls -la -R $UPLOAD_RESULTS
-          
-# The generated output in upload_results should be complete, so let's
-# now do the final step of packaging it as a nuget nupkg.
+          which ragel
 
-      - name: Fetch NuGet.exe for use with actions
-        uses: NuGet/setup-nuget@v1.0.6
+          echo "=== Configuring Hyperscan (${{ matrix.platform }}, v143, AVX2) ==="
+          cd "$HYPERSCAN_ROOT"
+          BUILD_DIR="build_${{ matrix.arch }}"
+          cmake.exe \
+            -G "Visual Studio 17 2022" \
+            -A "${{ matrix.platform }}" \
+            -T v143 \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DBOOST_ROOT=boost_1_79_0 \
+            -DCMAKE_C_FLAGS="/arch:AVX2" \
+            -DCMAKE_CXX_FLAGS="/arch:AVX2" \
+            -B "$BUILD_DIR" 2>&1 | tee cmake_configure.log
 
-      - name: Create Nuget nupkg for nuget.org
-        run: |
-          cd ${{ github.workspace }}\upload_results
-          nuget pack hyperscan.redist.win.nuspec
+          if grep -qi "Building without AVX2 support" cmake_configure.log; then
+            echo "ERROR: CMake did not enable AVX2!"
+            exit 1
+          fi
 
-# Now we can upload the output_libs artifacts with nupkg as the final build.
-# Versioning?
-          
-      - name: Upload output_libs artifacts
-        uses: actions/upload-artifact@v3.1.0
+          cd "$HYPERSCAN_ROOT/$BUILD_DIR"
+
+          for crt in MT MTd MD MDd; do
+            echo "============================================================"
+            echo "Building ${{ matrix.arch }}_${crt} (Release /O2 + /arch:AVX2 + /${crt})"
+            echo "============================================================"
+            rm -rf lib/* bin/*
+            export _CL_="/${crt}"
+            MSBuild.exe ALL_BUILD.vcxproj \
+              -t:Rebuild \
+              -p:Configuration=Release \
+              -p:Platform="${{ matrix.platform }}" \
+              -p:PlatformToolset=v143 \
+              -m \
+              -v:minimal
+
+            mkdir -p "$STAGE_DIR/lib/${{ matrix.arch }}_${crt}"
+            mv lib/*.lib "$STAGE_DIR/lib/${{ matrix.arch }}_${crt}/"
+
+            # Package standalone static unit/util executables once per arch (MT)
+            # to keep the .nupkg well below NuGet.org's 250 MB limit.
+            if [ "$crt" = "MT" ]; then
+              mkdir -p "$STAGE_DIR/unit/${{ matrix.arch }}_MT"
+              mkdir -p "$STAGE_DIR/util/${{ matrix.arch }}_MT"
+              unit_exes=(bin/unit*.exe)
+              if [ ${#unit_exes[@]} -gt 0 ]; then
+                mv "${unit_exes[@]}" "$STAGE_DIR/unit/${{ matrix.arch }}_MT/"
+              fi
+              util_exes=(bin/*.exe)
+              if [ ${#util_exes[@]} -gt 0 ]; then
+                mv "${util_exes[@]}" "$STAGE_DIR/util/${{ matrix.arch }}_MT/"
+              fi
+            fi
+          done
+
+          echo "=== Verifying AVX2 codegen (teddy_avx2.obj) in hs.lib ==="
+          if ! grep -a -qi "teddy_avx2" "$STAGE_DIR/lib/${{ matrix.arch }}_MT/hs.lib"; then
+            echo "ERROR: teddy_avx2 not found in ${{ matrix.arch }}_MT/hs.lib!"
+            exit 1
+          fi
+
+          echo "=== Running quick Chimera smoke test ==="
+          if [ -x "$STAGE_DIR/unit/${{ matrix.arch }}_MT/unit-chimera.exe" ]; then
+            "$STAGE_DIR/unit/${{ matrix.arch }}_MT/unit-chimera.exe" --gtest_filter="HybridArgChecks.*"
+          fi
+
+          ls -lhR "$STAGE_DIR"
+
+      - name: Upload ${{ matrix.arch }} build stage
+        uses: actions/upload-artifact@v4
         with:
-          name: hyperscan_v5.4.0
+          name: build-${{ matrix.arch }}
+          path: ${{ github.workspace }}\stage
+          retention-days: 5
+
+  package:
+    name: Pack NuGet & 7z SDK
+    needs: build
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout packaging metadata
+        uses: actions/checkout@v4
+
+      - name: Download x32 build stage
+        uses: actions/download-artifact@v4
+        with:
+          name: build-x32
           path: ${{ github.workspace }}\upload_results
-        
-# Lastly, let's publish the result on nuget.org
 
-      - name: Publish hyperscan.redist.win.5.4.0-rc1.nupkg on nuget.org
+      - name: Download x64 build stage
+        uses: actions/download-artifact@v4
+        with:
+          name: build-x64
+          path: ${{ github.workspace }}\upload_results
+
+      - name: Setup NuGet.exe
+        uses: NuGet/setup-nuget@v2
+
+      - name: Pack NuGet package
+        shell: pwsh
         run: |
-          cd ${{ github.workspace }}\upload_results
-          nuget push hyperscan.redist.win.5.4.0-rc1.nupkg -Source 'https://api.nuget.org/v3/index.json' -ApiKey ${{secrets.NUGET_DOT_ORG_API}}
+          Push-Location "${{ github.workspace }}\upload_results"
+          nuget pack hyperscan.redist.win.nuspec
+          $nupkg = Get-Item "hyperscan.redist.win.*.nupkg"
+          $mb = [math]::Round($nupkg.Length / 1MB, 2)
+          Write-Host "Created $($nupkg.Name): $mb MB"
+          if ($nupkg.Length -gt 250MB) {
+            throw "Package exceeds NuGet.org 250 MB limit ($mb MB)!"
+          }
+          Pop-Location
 
+      - name: Pack ready-to-drop 7z SDK archives
+        shell: pwsh
+        run: |
+          $sdkDir = "${{ github.workspace }}\sdk_7z"
+          New-Item -ItemType Directory -Force -Path "$sdkDir\lib" | Out-Null
+          Copy-Item -Force "${{ github.workspace }}\LICENSE" "$sdkDir\LICENSE"
+          Copy-Item -Recurse -Force "${{ github.workspace }}\upload_results\include" "$sdkDir\include"
+
+          $variants = Get-ChildItem "${{ github.workspace }}\upload_results\lib" -Directory
+          foreach ($v in $variants) {
+            $arc = "$sdkDir\lib\$($v.Name).7z"
+            Push-Location $v.FullName
+            & 7z a -t7z -mx=9 $arc *.lib | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "7z pack failed for $($v.Name)" }
+            Pop-Location
+            $mb = [math]::Round((Get-Item $arc).Length / 1MB, 2)
+            Write-Host "Packed $($v.Name).7z : $mb MB"
+          }
+
+      - name: Upload NuGet package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hyperscan_v5.4.2_nupkg
+          path: ${{ github.workspace }}\upload_results\hyperscan.redist.win.*.nupkg
+
+      - name: Upload 7z SDK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hyperscan_v5.4.2_sdk_7z
+          path: ${{ github.workspace }}\sdk_7z
+
+      - name: Publish to nuget.org
+        if: ${{ inputs.publish_nuget }}
+        shell: pwsh
+        run: |
+          Push-Location "${{ github.workspace }}\upload_results"
+          nuget push hyperscan.redist.win.5.4.2.nupkg -Source 'https://api.nuget.org/v3/index.json' -ApiKey ${{ secrets.NUGET_DOT_ORG_API }}
+          Pop-Location

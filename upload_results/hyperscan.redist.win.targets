@@ -1,29 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
-<Project ToolVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-	<ItemDefinitionGroup>
-		<ClCompile>
-			<AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)..\include\;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-		</ClCompile>
-	</ItemDefinitionGroup>
-	<ItemDefinitionGroup Condition="'$(Platform)'=='Win32'">
-		<Link>
-			<AdditionalLibraryDirectories>$(MSBuildThisFileDirectory)..\lib\x32_MT\;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-		</Link>
-	</ItemDefinitionGroup>
-	<ItemDefinitionGroup Condition="'$(Platform)'=='x64'">
-		<Link>
-			<AdditionalLibraryDirectories>$(MSBuildThisFileDirectory)..\lib\x64_MT\;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-		</Link>
-	</ItemDefinitionGroup>
-	<ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
-		<Link>
-			<AdditionalLibraryDirectories>$(MSBuildThisFileDirectory)..\lib\x32_MTd\;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-		</Link>
-	</ItemDefinitionGroup>
-	<ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-		<Link>
-			<AdditionalLibraryDirectories>$(MSBuildThisFileDirectory)..\lib\x64_MTd\;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-		</Link>
-	</ItemDefinitionGroup>
-	<ItemGroup />
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)..\include\;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
+  <!--
+    Automatically select the matching Hyperscan library directory
+    (x32/x64 x MT/MTd/MD/MDd) from the consuming project's ClCompile
+    RuntimeLibrary setting. Override by setting $(HyperscanRuntimeLibrary)
+    to MT, MTd, MD, or MDd.
+  -->
+  <Target Name="_HyperscanSelectLibDir" BeforeTargets="Link">
+    <PropertyGroup>
+      <_HyperscanArch Condition="'$(Platform)' == 'Win32'">x32</_HyperscanArch>
+      <_HyperscanArch Condition="'$(Platform)' == 'x64'">x64</_HyperscanArch>
+
+      <_HyperscanRtList Condition="'$(HyperscanRuntimeLibrary)' == '' and '@(ClCompile)' != ''">@(ClCompile->'%(RuntimeLibrary)')</_HyperscanRtList>
+      <_HyperscanRt Condition="'$(HyperscanRuntimeLibrary)' == '' and '$(_HyperscanRtList)' != ''">$(_HyperscanRtList.Split(';')[0])</_HyperscanRt>
+      <_HyperscanRt Condition="'$(HyperscanRuntimeLibrary)' == '' and '$(_HyperscanRt)' == '' and '$(UseDebugLibraries)' == 'true'">MultiThreadedDebugDLL</_HyperscanRt>
+      <_HyperscanRt Condition="'$(HyperscanRuntimeLibrary)' == '' and '$(_HyperscanRt)' == '' and '$(UseDebugLibraries)' != 'true'">MultiThreadedDLL</_HyperscanRt>
+
+      <HyperscanRuntimeLibrary Condition="'$(HyperscanRuntimeLibrary)' == '' and '$(_HyperscanRt)' == 'MultiThreaded'">MT</HyperscanRuntimeLibrary>
+      <HyperscanRuntimeLibrary Condition="'$(HyperscanRuntimeLibrary)' == '' and '$(_HyperscanRt)' == 'MultiThreadedDebug'">MTd</HyperscanRuntimeLibrary>
+      <HyperscanRuntimeLibrary Condition="'$(HyperscanRuntimeLibrary)' == '' and '$(_HyperscanRt)' == 'MultiThreadedDLL'">MD</HyperscanRuntimeLibrary>
+      <HyperscanRuntimeLibrary Condition="'$(HyperscanRuntimeLibrary)' == '' and '$(_HyperscanRt)' == 'MultiThreadedDebugDLL'">MDd</HyperscanRuntimeLibrary>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_HyperscanArch)' != '' and '$(HyperscanRuntimeLibrary)' != ''">
+      <Link>
+        <AdditionalLibraryDirectories>$(MSBuildThisFileDirectory)..\lib\$(_HyperscanArch)_$(HyperscanRuntimeLibrary)\;%(Link.AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      </Link>
+    </ItemGroup>
+  </Target>
 </Project>
