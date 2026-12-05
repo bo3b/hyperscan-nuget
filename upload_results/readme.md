@@ -1,6 +1,6 @@
 # hyperscan.redist.win
 
-Prebuilt Windows static libraries and headers for **Intel Hyperscan 5.4.2** and **Chimera** (`https://github.com/intel/hyperscan`), built via GitHub Actions in [bo3b/hyperscan-nuget](https://github.com/bo3b/hyperscan-nuget).
+Prebuilt Windows static libraries and headers for **Intel Hyperscan 5.4.2** and **Chimera** ([intel/hyperscan](https://github.com/intel/hyperscan)), built via GitHub Actions in [bo3b/hyperscan-nuget](https://github.com/bo3b/hyperscan-nuget).
 
 ## Requirements
 
@@ -10,25 +10,22 @@ Prebuilt Windows static libraries and headers for **Intel Hyperscan 5.4.2** and 
 
 ## What's Included
 
-All libraries are built in **`Release` (`/O2`)** with **`/arch:AVX2`** across **8 platform & CRT variants**:
+All libraries are built in **`Release` (`/O2`)** with **`/arch:AVX2`** under `build/native/` across **8 platform & CRT variants**:
 
 | Platform | Static CRT | Dynamic CRT |
 |---|---|---|
-| `Win32` (`x86`) | `lib/x32_MT`, `lib/x32_MTd` | `lib/x32_MD`, `lib/x32_MDd` |
-| `x64` | `lib/x64_MT`, `lib/x64_MTd` | `lib/x64_MD`, `lib/x64_MDd` |
+| `Win32` (`x86`) | `build/native/lib/x86_MT`, `build/native/lib/x86_MTd` | `build/native/lib/x86_MD`, `build/native/lib/x86_MDd` |
+| `x64` | `build/native/lib/x64_MT`, `build/native/lib/x64_MTd` | `build/native/lib/x64_MD`, `build/native/lib/x64_MDd` |
 
-Each `lib/` variant includes all 9 static libraries:
+Each variant includes the 4 public static libraries:
 - `hs.lib`, `hs_runtime.lib` (Hyperscan)
 - `chimera.lib`, `pcre.lib` (Chimera + PCRE)
-- `corpusomatic.lib`, `crosscompileutil.lib`, `databaseutil.lib`, `expressionutil.lib`, `sqlite3_static.lib`
 
-Additional directories in the package:
-- `include/` — Hyperscan (`hs.h`, `hs_compile.h`, `hs_runtime.h`, ...) and Chimera (`ch.h`, `ch_compile.h`, `ch_runtime.h`, ...) headers
-- `unit/` & `util/` — standalone `/MT` unit test and benchmark/utility executables (`x32_MT`, `x64_MT`), ignored by Visual Studio project imports
+Public headers are provided under `build/native/include/` (and `build/native/include/hs/`), so both `#include <hs.h>` / `#include <ch.h>` and `#include <hs/hs.h>` / `#include <hs/ch.h>` work out of the box.
 
 ## Usage in Visual Studio / MSBuild
 
-Installing this NuGet package automatically adds `include/` to your project's include directories and selects the matching `lib/<arch>_<crt>/` directory at link time based on your project's **C/C++ → Code Generation → Runtime Library** setting (`/MT`, `/MTd`, `/MD`, or `/MDd`).
+Installing this NuGet package automatically adds `build/native/include/` to your project's include directories and selects the matching `build/native/lib/<arch>_<crt>/` directory at link time based on your project's **C/C++ → Code Generation → Runtime Library** setting (`/MT`, `/MTd`, `/MD`, or `/MDd`).
 
 Add the libraries you use to **Linker → Input → Additional Dependencies**:
 - **Hyperscan only:** `hs.lib` (or `hs_runtime.lib` for runtime-only scanning of precompiled databases)

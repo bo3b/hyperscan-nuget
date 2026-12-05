@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - arch: x32
+          - arch: x86
             platform: Win32
           - arch: x64
             platform: x64
@@ -68,12 +68,18 @@ jobs:
           which MSBuild.exe
           which cmake.exe
 
-          mkdir -p "$STAGE_DIR/lib" "$STAGE_DIR/unit" "$STAGE_DIR/util"
+          mkdir -p "$STAGE_DIR/lib"
 
           if [ "${{ matrix.arch }}" = "x64" ]; then
-            mkdir -p "$STAGE_DIR/include"
-            cp "$HYPERSCAN_ROOT"/chimera/*.h "$STAGE_DIR/include/"
-            cp "$HYPERSCAN_ROOT"/src/*.h "$STAGE_DIR/include/"
+            mkdir -p "$STAGE_DIR/include/hs"
+            for h in hs.h hs_common.h hs_compile.h hs_runtime.h; do
+              cp "$HYPERSCAN_ROOT/src/$h" "$STAGE_DIR/include/$h"
+              cp "$HYPERSCAN_ROOT/src/$h" "$STAGE_DIR/include/hs/$h"
+            done
+            for h in ch.h ch_common.h ch_compile.h ch_runtime.h; do
+              cp "$HYPERSCAN_ROOT/chimera/$h" "$STAGE_DIR/include/$h"
+              cp "$HYPERSCAN_ROOT/chimera/$h" "$STAGE_DIR/include/hs/$h"
+            done
           fi
 
           echo "=== Building ragel-6.10 ==="
@@ -118,34 +124,29 @@ jobs:
               -v:minimal
 
             mkdir -p "$STAGE_DIR/lib/${{ matrix.arch }}_${crt}"
-            mv lib/*.lib "$STAGE_DIR/lib/${{ matrix.arch }}_${crt}/"
+            for lib in hs.lib hs_runtime.lib chimera.lib pcre.lib; do
+              if [ ! -f "lib/$lib" ]; then
+                echo "ERROR: expected library lib/$lib not found for ${{ matrix.arch }}_${crt}!"
+                exit 1
+              fi
+              cp "lib/$lib" "$STAGE_DIR/lib/${{ matrix.arch }}_${crt}/"
+            done
 
-            # Package standalone static unit/util executables once per arch (MT)
-            # to keep the .nupkg well below NuGet.org's 250 MB limit.
             if [ "$crt" = "MT" ]; then
-              mkdir -p "$STAGE_DIR/unit/${{ matrix.arch }}_MT"
-              mkdir -p "$STAGE_DIR/util/${{ matrix.arch }}_MT"
-              unit_exes=(bin/unit*.exe)
-              if [ ${#unit_exes[@]} -gt 0 ]; then
-                mv "${unit_exes[@]}" "$STAGE_DIR/unit/${{ matrix.arch }}_MT/"
+              echo "=== Verifying AVX2 codegen (teddy_avx2.obj) in hs.lib ==="
+              if ! grep -a -qi "teddy_avx2" "$STAGE_DIR/lib/${{ matrix.arch }}_MT/hs.lib"; then
+                echo "ERROR: teddy_avx2 not found in ${{ matrix.arch }}_MT/hs.lib!"
+                exit 1
               fi
-              util_exes=(bin/*.exe)
-              if [ ${#util_exes[@]} -gt 0 ]; then
-                mv "${util_exes[@]}" "$STAGE_DIR/util/${{ matrix.arch }}_MT/"
+
+              echo "=== Running quick Chimera smoke test ==="
+              if [ ! -x "bin/unit-chimera.exe" ]; then
+                echo "ERROR: bin/unit-chimera.exe not found!"
+                exit 1
               fi
+              "bin/unit-chimera.exe" --gtest_filter="HybridArgChecks.*"
             fi
           done
-
-          echo "=== Verifying AVX2 codegen (teddy_avx2.obj) in hs.lib ==="
-          if ! grep -a -qi "teddy_avx2" "$STAGE_DIR/lib/${{ matrix.arch }}_MT/hs.lib"; then
-            echo "ERROR: teddy_avx2 not found in ${{ matrix.arch }}_MT/hs.lib!"
-            exit 1
-          fi
-
-          echo "=== Running quick Chimera smoke test ==="
-          if [ -x "$STAGE_DIR/unit/${{ matrix.arch }}_MT/unit-chimera.exe" ]; then
-            "$STAGE_DIR/unit/${{ matrix.arch }}_MT/unit-chimera.exe" --gtest_filter="HybridArgChecks.*"
-          fi
 
           ls -lhR "$STAGE_DIR"
 
@@ -165,10 +166,10 @@ jobs:
       - name: Checkout packaging metadata
         uses: actions/checkout@v4
 
-      - name: Download x32 build stage
+      - name: Download x86 build stage
         uses: actions/download-artifact@v4
         with:
-          name: build-x32
+          name: build-x86
           path: ${{ github.workspace }}\upload_results
 
       - name: Download x64 build stage
@@ -185,6 +186,7 @@ jobs:
         run: |
           Push-Location "${{ github.workspace }}\upload_results"
           nuget pack hyperscan.redist.win.nuspec
+          if ($LASTEXITCODE -ne 0) { throw "nuget pack failed!" }
           $nupkg = Get-Item "hyperscan.redist.win.*.nupkg"
           $mb = [math]::Round($nupkg.Length / 1MB, 2)
           Write-Host "Created $($nupkg.Name): $mb MB"
@@ -230,4 +232,5 @@ jobs:
         run: |
           Push-Location "${{ github.workspace }}\upload_results"
           nuget push hyperscan.redist.win.5.4.2.nupkg -Source 'https://api.nuget.org/v3/index.json' -ApiKey ${{ secrets.NUGET_DOT_ORG_API }}
+          if ($LASTEXITCODE -ne 0) { throw "nuget push failed!" }
           Pop-Location

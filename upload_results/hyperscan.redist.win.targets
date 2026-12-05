@@ -2,19 +2,19 @@
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)..\include\;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);$(MSBuildThisFileDirectory)include\</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
 
   <!--
     Automatically select the matching Hyperscan library directory
-    (x32/x64 x MT/MTd/MD/MDd) from the consuming project's ClCompile
+    (x86/x64 x MT/MTd/MD/MDd) from the consuming project's ClCompile
     RuntimeLibrary setting. Override by setting $(HyperscanRuntimeLibrary)
     to MT, MTd, MD, or MDd.
   -->
   <Target Name="_HyperscanSelectLibDir" BeforeTargets="Link">
     <PropertyGroup>
-      <_HyperscanArch Condition="'$(Platform)' == 'Win32'">x32</_HyperscanArch>
+      <_HyperscanArch Condition="'$(Platform)' == 'Win32' or '$(Platform)' == 'x86'">x86</_HyperscanArch>
       <_HyperscanArch Condition="'$(Platform)' == 'x64'">x64</_HyperscanArch>
 
       <_HyperscanRtList Condition="'$(HyperscanRuntimeLibrary)' == '' and '@(ClCompile)' != ''">@(ClCompile->'%(RuntimeLibrary)')</_HyperscanRtList>
@@ -29,7 +29,7 @@
     </PropertyGroup>
     <ItemGroup Condition="'$(_HyperscanArch)' != '' and '$(HyperscanRuntimeLibrary)' != ''">
       <Link>
-        <AdditionalLibraryDirectories>$(MSBuildThisFileDirectory)..\lib\$(_HyperscanArch)_$(HyperscanRuntimeLibrary)\;%(Link.AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+        <AdditionalLibraryDirectories>%(Link.AdditionalLibraryDirectories);$(MSBuildThisFileDirectory)lib\$(_HyperscanArch)_$(HyperscanRuntimeLibrary)\</AdditionalLibraryDirectories>
       </Link>
     </ItemGroup>
   </Target>

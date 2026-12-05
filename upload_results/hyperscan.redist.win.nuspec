@@ -10,16 +10,15 @@
     <projectUrl>https://github.com/bo3b/hyperscan-nuget/</projectUrl>
     <repository type="git" url="https://github.com/bo3b/hyperscan-nuget.git" />
     <description>Intel Hyperscan 5.4.2 and Chimera regex static libraries, built for Windows (VS 2022 v143, Release /O2, AVX2, x86/x64, MT/MTd/MD/MDd). Requires an AVX2-capable CPU (Intel Haswell 2013+ / AMD Excavator or Zen 2015+); for older non-AVX2 CPUs, use prerelease 5.4.0-rc1.</description>
-    <releaseNotes>Upgraded to Intel Hyperscan 5.4.2 (final official 5.4.x release). Built with VS 2022 (v143), Release (/O2), and AVX2 (/arch:AVX2), and added dynamic CRT (/MD and /MDd) variants alongside /MT and /MTd with automatic RuntimeLibrary selection in MSBuild. Requires an AVX2-capable CPU; users needing SSSE3 compatibility for older CPUs should install prerelease 5.4.0-rc1.</releaseNotes>
+    <releaseNotes>Upgraded to Intel Hyperscan 5.4.2 (final official 5.4.x release). Built with VS 2022 (v143), Release (/O2), and AVX2 (/arch:AVX2), and added dynamic CRT (/MD and /MDd) variants alongside /MT and /MTd with automatic RuntimeLibrary selection in MSBuild. Restructured to standard native C++ NuGet layout (build/native/ with x86/x64, public headers, and public libraries only). Requires an AVX2-capable CPU; users needing SSSE3 compatibility for older CPUs should install prerelease 5.4.0-rc1.</releaseNotes>
     <copyright>Copyright (c) Intel Corporation. All rights reserved.</copyright>
-    <tags>hyperscan chimera regex C++ native windows avx2</tags>
+    <tags>hyperscan chimera regex C++ native nativepackage windows avx2</tags>
   </metadata>
   <files>
-    <file src="hyperscan.redist.win.targets" target="build" />
-    <file src="include\*" target="include" />
-    <file src="lib\**\*.lib" target="lib" />
+    <file src="hyperscan.redist.win.targets" target="build\native" />
+    <file src="include\**" target="build\native\include" />
+    <file src="lib\**\*.lib" target="build\native\lib" />
+    <file src="..\LICENSE" target="LICENSE" />
     <file src="readme.md" target="" />
-    <file src="unit\**" target="unit" />
-    <file src="util\**" target="util" />
   </files>
 </package>
