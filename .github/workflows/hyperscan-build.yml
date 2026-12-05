@@ -1,14 +1,14 @@
 # Builds Intel Hyperscan + Chimera (v5.4.2) for Windows (x86/x64, MT/MTd/MD/MDd)
 # with VS 2022 (v143), Release (/O2), and AVX2 (/arch:AVX2), then packs both a
-# NuGet package (.nupkg) and ready-to-drop .7z SDK archives.
+# NuGet package (.nupkg) and a ready-to-drop SDK archive for GitHub Releases.
 
 name: hyperscan-build
 
 on:
   workflow_dispatch:
     inputs:
-      publish_nuget:
-        description: 'Publish .nupkg to nuget.org (leave unchecked for a dry-run / artifact build)'
+      publish_release:
+        description: 'Publish full release (push .nupkg to nuget.org and promote GitHub Release; unchecked creates a GitHub Pre-release)'
         required: false
         default: false
         type: boolean
@@ -17,6 +17,8 @@ jobs:
   build:
     name: Build ${{ matrix.arch }} (${{ matrix.platform }})
     runs-on: windows-2022
+    permissions:
+      contents: read
 
     strategy:
       fail-fast: false
@@ -158,9 +160,11 @@ jobs:
           retention-days: 5
 
   package:
-    name: Pack NuGet & 7z SDK
+    name: Pack NuGet & SDK Release
     needs: build
     runs-on: windows-2022
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout packaging metadata
@@ -195,12 +199,13 @@ jobs:
           }
           Pop-Location
 
-      - name: Pack ready-to-drop 7z SDK archives
+      - name: Pack ready-to-drop SDK archive
         shell: pwsh
         run: |
-          $sdkDir = "${{ github.workspace }}\sdk_7z"
+          $sdkDir = "${{ github.workspace }}\sdk"
           New-Item -ItemType Directory -Force -Path "$sdkDir\lib" | Out-Null
           Copy-Item -Force "${{ github.workspace }}\LICENSE" "$sdkDir\LICENSE"
+          Copy-Item -Force "${{ github.workspace }}\upload_results\readme.md" "$sdkDir\README.md"
           Copy-Item -Recurse -Force "${{ github.workspace }}\upload_results\include" "$sdkDir\include"
 
           $variants = Get-ChildItem "${{ github.workspace }}\upload_results\lib" -Directory
@@ -214,23 +219,86 @@ jobs:
             Write-Host "Packed $($v.Name).7z : $mb MB"
           }
 
+          $sdkZip = "${{ github.workspace }}\hyperscan-5.4.2-win-avx2-sdk.zip"
+          Push-Location $sdkDir
+          & 7z a -tzip -mx=0 $sdkZip * | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "zip pack failed for $sdkZip" }
+          Pop-Location
+          $zipMb = [math]::Round((Get-Item $sdkZip).Length / 1MB, 2)
+          Write-Host "Created $(Split-Path -Leaf $sdkZip): $zipMb MB"
+
       - name: Upload NuGet package artifact
         uses: actions/upload-artifact@v4
         with:
           name: hyperscan_v5.4.2_nupkg
           path: ${{ github.workspace }}\upload_results\hyperscan.redist.win.*.nupkg
 
-      - name: Upload 7z SDK artifact
+      - name: Upload SDK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: hyperscan_v5.4.2_sdk_7z
-          path: ${{ github.workspace }}\sdk_7z
+          name: hyperscan-5.4.2-win-avx2-sdk
+          path: ${{ github.workspace }}\sdk
 
       - name: Publish to nuget.org
-        if: ${{ inputs.publish_nuget }}
+        if: ${{ inputs.publish_release }}
         shell: pwsh
         run: |
           Push-Location "${{ github.workspace }}\upload_results"
-          nuget push hyperscan.redist.win.5.4.2.nupkg -Source 'https://api.nuget.org/v3/index.json' -ApiKey ${{ secrets.NUGET_DOT_ORG_API }}
+          nuget push hyperscan.redist.win.5.4.2.nupkg -Source 'https://api.nuget.org/v3/index.json' -ApiKey ${{ secrets.NUGET_DOT_ORG_API }} -SkipDuplicate
           if ($LASTEXITCODE -ne 0) { throw "nuget push failed!" }
           Pop-Location
+
+      - name: Create or update GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IS_FULL_RELEASE: ${{ inputs.publish_release }}
+        run: |
+          $tag = "v5.4.2"
+          $title = "Hyperscan v5.4.2 (Windows AVX2)"
+          $sdkZip = "${{ github.workspace }}\hyperscan-5.4.2-win-avx2-sdk.zip"
+          $nupkg = "${{ github.workspace }}\upload_results\hyperscan.redist.win.5.4.2.nupkg"
+          $notesFile = "${{ github.workspace }}\release_notes.md"
+          $isFull = ($env:IS_FULL_RELEASE -eq "true")
+
+          @'
+          Prebuilt Windows static libraries and headers for **Intel Hyperscan 5.4.2** and **Chimera** (VS 2022 `v143`, Release `/O2`, `/arch:AVX2`, `x86`/`x64`, `MT`/`MTd`/`MD`/`MDd`).
+
+          ### Assets
+          - **`hyperscan-5.4.2-win-avx2-sdk.zip`** — Ready-to-drop SDK for non-NuGet C/C++ projects (`include/`, `include/hs/`, `LICENSE`, `README.md`, and per-variant `lib/<arch>_<crt>.7z` archives containing `hs.lib`, `hs_runtime.lib`, `chimera.lib`, `pcre.lib`).
+          - **`hyperscan.redist.win.5.4.2.nupkg`** — NuGet package (also published to [nuget.org](https://www.nuget.org/packages/hyperscan.redist.win)).
+
+          ### Requirements
+          - **CPU:** Requires an **AVX2-capable CPU** (Intel Haswell 2013+ / AMD Excavator or Zen 2015+). For older non-AVX2 (SSSE3) CPUs, install prerelease `5.4.0-rc1` from NuGet.
+          - **Compiler:** Visual Studio 2022 (`v143`) or newer.
+
+          ### Quick Start (Non-NuGet SDK)
+          1. Unzip `hyperscan-5.4.2-win-avx2-sdk.zip`.
+          2. Extract the `lib/<arch>_<crt>.7z` archive matching your project's platform and Runtime Library (`/MT`, `/MTd`, `/MD`, or `/MDd`) with 7-Zip.
+          3. Add `include/` to your include path (both `#include <hs.h>` / `#include <ch.h>` and `#include <hs/hs.h>` / `#include <hs/ch.h>` are supported).
+          4. Link `hs.lib` (or `hs_runtime.lib` for runtime-only scanning, or `chimera.lib;hs.lib;pcre.lib` for Chimera).
+          '@ | Set-Content -Path $notesFile -Encoding utf8
+
+          $existingJson = gh release view $tag --json isPrerelease 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            $wasPre = ($existingJson | ConvertFrom-Json).isPrerelease
+            if (-not $isFull -and -not $wasPre) {
+              Write-Host "Release $tag is already published as a full release; skipping GitHub Release update on dry-run."
+            } else {
+              gh release upload $tag $sdkZip $nupkg --clobber
+              if ($LASTEXITCODE -ne 0) { throw "gh release upload failed!" }
+              if ($isFull) {
+                gh release edit $tag --title $title --notes-file $notesFile --prerelease=false --latest
+              } else {
+                gh release edit $tag --title $title --notes-file $notesFile --prerelease
+              }
+              if ($LASTEXITCODE -ne 0) { throw "gh release edit failed!" }
+            }
+          } else {
+            if ($isFull) {
+              gh release create $tag $sdkZip $nupkg --target "${{ github.sha }}" --title $title --notes-file $notesFile --latest
+            } else {
+              gh release create $tag $sdkZip $nupkg --target "${{ github.sha }}" --title $title --notes-file $notesFile --prerelease
+            }
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed!" }
+          }
