@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!--
+    Hyperscan 5.4.2 (Windows AVX2) MSBuild property sheet.
+    Import in your .vcxproj: <Import Project="$(SolutionDir)ThirdParty\hyperscan\hyperscan.props" />
+    Optional override:       <Hyperscan_Libraries>hs_runtime.lib</Hyperscan_Libraries> (or 'none')
+  -->
+
+  <PropertyGroup>
+    <Hyperscan_Root>$(MSBuildThisFileDirectory)</Hyperscan_Root>
+    <Hyperscan_IncludeDir>$(Hyperscan_Root)include\</Hyperscan_IncludeDir>
+  </PropertyGroup>
+
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);$(Hyperscan_IncludeDir)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
+  <Target Name="_Hyperscan_Resolve">
+    <PropertyGroup>
+      <_Arch />
+      <_Arch Condition="'$(Platform)' == 'Win32' or '$(Platform)' == 'x86'">x86</_Arch>
+      <_Arch Condition="'$(Platform)' == 'x64'">x64</_Arch>
+    </PropertyGroup>
+
+    <Error Condition="'$(_Arch)' == ''"
+           Text="Hyperscan Windows SDK only supports Win32 (x86) and x64 (Platform='$(Platform)')." />
+
+    <ItemGroup>
+      <_ActiveCl Include="@(ClCompile)" Condition="'%(ClCompile.ExcludedFromBuild)' != 'true' and '%(ClCompile.RuntimeLibrary)' != ''" />
+    </ItemGroup>
+
+    <PropertyGroup>
+      <_RtList />
+      <_Rt />
+      <_RtList Condition="'$(_Runtime)' == '' and '@(_ActiveCl)' != ''">@(_ActiveCl->'%(RuntimeLibrary)')</_RtList>
+      <_Rt Condition="'$(_Runtime)' == '' and '$(_RtList)' != ''">$(_RtList.Trim(';').Split(';')[0])</_Rt>
+      <_Rt Condition="'$(_Runtime)' == '' and '$(_Rt)' == '' and '$(UseDebugLibraries)' == 'true'">MultiThreadedDebugDLL</_Rt>
+      <_Rt Condition="'$(_Runtime)' == '' and '$(_Rt)' == '' and '$(UseDebugLibraries)' != 'true'">MultiThreadedDLL</_Rt>
+
+      <_Runtime Condition="'$(_Runtime)' == '' and '$(_Rt)' == 'MultiThreaded'">MT</_Runtime>
+      <_Runtime Condition="'$(_Runtime)' == '' and '$(_Rt)' == 'MultiThreadedDebug'">MTd</_Runtime>
+      <_Runtime Condition="'$(_Runtime)' == '' and '$(_Rt)' == 'MultiThreadedDLL'">MD</_Runtime>
+      <_Runtime Condition="'$(_Runtime)' == '' and '$(_Rt)' == 'MultiThreadedDebugDLL'">MDd</_Runtime>
+
+      <Hyperscan_LibDir>$(Hyperscan_Root)lib\$(_Arch)_$(_Runtime)\</Hyperscan_LibDir>
+      <_Zip>$(Hyperscan_Root)lib\$(_Arch)_$(_Runtime).zip</_Zip>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <_ActiveCl Remove="@(_ActiveCl)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_Hyperscan_Unpack"
+          BeforeTargets="PrepareForBuild"
+          DependsOnTargets="_Hyperscan_Resolve">
+    <Error Condition="!Exists('$(Hyperscan_LibDir)hs.lib') and !Exists('$(_Zip)')"
+           Text="Missing Hyperscan archive: '$(_Zip)'." />
+
+    <Message Condition="!Exists('$(Hyperscan_LibDir)hs.lib')"
+             Importance="high"
+             Text="Unpacking $(_Arch)_$(_Runtime).zip -> $(Hyperscan_LibDir)" />
+
+    <Unzip Condition="!Exists('$(Hyperscan_LibDir)hs.lib')"
+           SourceFiles="$(_Zip)"
+           DestinationFolder="$(Hyperscan_LibDir)"
+           OverwriteReadOnlyFiles="true" />
+  </Target>
+
+  <Target Name="_Hyperscan_Link"
+          BeforeTargets="Link;Lib"
+          DependsOnTargets="_Hyperscan_Unpack">
+    <PropertyGroup>
+      <Hyperscan_Libraries Condition="'$(Hyperscan_Libraries)' == ''">chimera.lib;hs.lib;pcre.lib</Hyperscan_Libraries>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_Arch)' != '' and '$(_Runtime)' != ''">
+      <Link>
+        <AdditionalLibraryDirectories>%(Link.AdditionalLibraryDirectories);$(Hyperscan_LibDir)</AdditionalLibraryDirectories>
+      </Link>
+      <Lib>
+        <AdditionalLibraryDirectories>%(Lib.AdditionalLibraryDirectories);$(Hyperscan_LibDir)</AdditionalLibraryDirectories>
+      </Lib>
+    </ItemGroup>
+    <ItemGroup Condition="'$(_Arch)' != '' and '$(_Runtime)' != '' and '$(Hyperscan_Libraries)' != '' and '$(Hyperscan_Libraries)' != 'none'">
+      <Link>
+        <AdditionalDependencies>%(Link.AdditionalDependencies);$(Hyperscan_Libraries)</AdditionalDependencies>
+      </Link>
+    </ItemGroup>
+  </Target>
+</Project>
