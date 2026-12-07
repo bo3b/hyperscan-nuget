@@ -299,8 +299,7 @@ jobs:
         run: |
           dotnet package stage push "${{ github.workspace }}\upload_results\hyperscan.redist.win.5.4.2.nupkg" `
             --source "https://api.nuget.org/v3/index.json" `
-            --api-key $env:NUGET_API_KEY `
-            --group "hyperscan-5-4-2"
+            --api-key $env:NUGET_API_KEY
           if ($LASTEXITCODE -ne 0) {
             throw "dotnet package stage push failed! (If 5.4.2 is already staged from an earlier run, discard that staging group on nuget.org first.)"
           }
