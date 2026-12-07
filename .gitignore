@@ -30,3 +30,12 @@
 *.exe
 *.out
 *.app
+
+# Build & Packaging Outputs
+*.nupkg
+hyperscan-*-sdk.zip
+stage/
+sdk/
+upload_results/include/
+upload_results/lib/
+
