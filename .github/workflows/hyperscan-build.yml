@@ -165,6 +165,18 @@ jobs:
       - name: Checkout packaging metadata
         uses: actions/checkout@v4
 
+      - name: Read package version from nuspec
+        id: meta
+        shell: pwsh
+        run: |
+          [xml]$nuspec = Get-Content "${{ github.workspace }}\upload_results\hyperscan.redist.win.nuspec"
+          $ver = $nuspec.package.metadata.version.Trim()
+          if ([string]::IsNullOrWhiteSpace($ver)) {
+            throw "Missing <version> in hyperscan.redist.win.nuspec!"
+          }
+          Write-Host "Package version: $ver"
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
       - name: Download x86 build stage
         uses: actions/download-artifact@v4
         with:
@@ -188,10 +200,11 @@ jobs:
       - name: Pack NuGet package
         shell: pwsh
         run: |
+          $ver = "${{ steps.meta.outputs.version }}"
           Push-Location "${{ github.workspace }}\upload_results"
           nuget pack hyperscan.redist.win.nuspec
           if ($LASTEXITCODE -ne 0) { throw "nuget pack failed!" }
-          $nupkg = Get-Item "hyperscan.redist.win.*.nupkg"
+          $nupkg = Get-Item "hyperscan.redist.win.$ver.nupkg"
           $mb = [math]::Round($nupkg.Length / 1MB, 2)
           Write-Host "Created $($nupkg.Name): $mb MB"
           if ($nupkg.Length -gt 250MB) {
@@ -202,6 +215,7 @@ jobs:
       - name: Pack ready-to-drop SDK archive
         shell: pwsh
         run: |
+          $ver = "${{ steps.meta.outputs.version }}"
           $sdkDir = "${{ github.workspace }}\sdk"
           New-Item -ItemType Directory -Force -Path "$sdkDir\lib" | Out-Null
           Copy-Item -Force "${{ github.workspace }}\LICENSE" "$sdkDir\LICENSE"
@@ -220,7 +234,7 @@ jobs:
             Write-Host "Packed $($v.Name).zip : $mb MB"
           }
 
-          $sdkZip = "${{ github.workspace }}\hyperscan-5.4.2-win-avx2-sdk.zip"
+          $sdkZip = "${{ github.workspace }}\hyperscan-$ver-win-avx2-sdk.zip"
           Push-Location $sdkDir
           & 7z a -tzip -mx=0 $sdkZip * | Out-Null
           if ($LASTEXITCODE -ne 0) { throw "zip pack failed for $sdkZip" }
@@ -231,13 +245,13 @@ jobs:
       - name: Upload NuGet package artifact
         uses: actions/upload-artifact@v4
         with:
-          name: hyperscan_v5.4.2_nupkg
-          path: ${{ github.workspace }}\upload_results\hyperscan.redist.win.*.nupkg
+          name: hyperscan_v${{ steps.meta.outputs.version }}_nupkg
+          path: ${{ github.workspace }}\upload_results\hyperscan.redist.win.${{ steps.meta.outputs.version }}.nupkg
 
       - name: Upload SDK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: hyperscan-5.4.2-win-avx2-sdk
+          name: hyperscan-${{ steps.meta.outputs.version }}-win-avx2-sdk
           path: ${{ github.workspace }}\sdk
 
       - name: Create or update GitHub Pre-release
@@ -245,28 +259,29 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "v5.4.2"
-          $title = "Hyperscan v5.4.2 (Windows AVX2)"
-          $sdkZip = "${{ github.workspace }}\hyperscan-5.4.2-win-avx2-sdk.zip"
-          $nupkg = "${{ github.workspace }}\upload_results\hyperscan.redist.win.5.4.2.nupkg"
+          $ver = "${{ steps.meta.outputs.version }}"
+          $tag = "v$ver"
+          $title = "Hyperscan v$ver (Windows AVX2)"
+          $sdkZip = "${{ github.workspace }}\hyperscan-$ver-win-avx2-sdk.zip"
+          $nupkg = "${{ github.workspace }}\upload_results\hyperscan.redist.win.$ver.nupkg"
           $notesFile = "${{ github.workspace }}\release_notes.md"
 
           @'
           Prebuilt Windows static libraries and headers for **Intel Hyperscan 5.4.2** and **Chimera** (VS 2022 `v143`, Release `/O2`, `/arch:AVX2`, `x86`/`x64`, `MT`/`MTd`/`MD`/`MDd`).
 
           ### Assets
-          - **`hyperscan-5.4.2-win-avx2-sdk.zip`** — Ready-to-drop SDK for non-NuGet C/C++ projects (`include/`, `include/hs/`, `hyperscan.props`, `LICENSE`, `README.md`, and per-variant `lib/<arch>_<crt>.zip` archives containing `hs.lib`, `hs_runtime.lib`, `chimera.lib`, `pcre.lib`).
-          - **`hyperscan.redist.win.5.4.2.nupkg`** — NuGet package (also published to [nuget.org](https://www.nuget.org/packages/hyperscan.redist.win)).
+          - **`hyperscan-__VER__-win-avx2-sdk.zip`** — Ready-to-drop SDK for non-NuGet C/C++ projects (`include/`, `include/hs/`, `hyperscan.props`, `LICENSE`, `README.md`, and per-variant `lib/<arch>_<crt>.zip` archives containing `hs.lib`, `hs_runtime.lib`, `chimera.lib`, `pcre.lib`).
+          - **`hyperscan.redist.win.__VER__.nupkg`** — NuGet package (also published to [nuget.org](https://www.nuget.org/packages/hyperscan.redist.win)).
 
           ### Requirements
           - **CPU:** Requires an **AVX2-capable CPU** (Intel Haswell 2013+ / AMD Excavator or Zen 2015+). For older non-AVX2 (SSSE3) CPUs, install prerelease `5.4.0-rc1` from NuGet.
           - **Compiler:** Visual Studio 2022 (`v143`) or newer.
 
           ### Quick Start (Non-NuGet SDK)
-          1. Unzip `hyperscan-5.4.2-win-avx2-sdk.zip`.
+          1. Unzip `hyperscan-__VER__-win-avx2-sdk.zip`.
           2. **MSBuild / `.vcxproj`:** Import `hyperscan.props` in your project — it adds `include/`, detects your platform & CRT (`MT`/`MTd`/`MD`/`MDd`), automatically unpacks the matching `lib/<arch>_<crt>.zip` on build, and links the libraries.
           3. **CMake / Manual:** Extract only the `lib/<arch>_<crt>.zip` archive(s) you need into `lib/<arch>_<crt>/`, add `include/` to your include path, and link `hs.lib` (or `hs_runtime.lib`, or `chimera.lib;hs.lib;pcre.lib` for Chimera).
-          '@ | Set-Content -Path $notesFile -Encoding utf8
+          '@.Replace('__VER__', $ver) | Set-Content -Path $notesFile -Encoding utf8
 
           $existingJson = gh release view $tag --json isPrerelease 2>$null
           if ($LASTEXITCODE -eq 0) {
@@ -297,9 +312,10 @@ jobs:
         env:
           NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
         run: |
-          dotnet package stage push "${{ github.workspace }}\upload_results\hyperscan.redist.win.5.4.2.nupkg" `
+          $ver = "${{ steps.meta.outputs.version }}"
+          dotnet package stage push "${{ github.workspace }}\upload_results\hyperscan.redist.win.$ver.nupkg" `
             --source "https://api.nuget.org/v3/index.json" `
             --api-key $env:NUGET_API_KEY
           if ($LASTEXITCODE -ne 0) {
-            throw "dotnet package stage push failed! (If 5.4.2 is already staged from an earlier run, discard that staging group on nuget.org first.)"
+            throw "dotnet package stage push failed! (If $ver is already staged from an earlier run, discard that staging group on nuget.org first.)"
           }
